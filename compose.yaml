@@ -1,0 +1,23 @@
+services:
+  mongodb:
+    image: mongo:8.0
+    container_name: plainshop-mongodb
+    command: ['mongod', '--port', '27018', '--replSet', 'rs0', '--bind_ip_all']
+    ports:
+      - '27018:27018'
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'mongosh --port 27018 --quiet --eval ''try { rs.status().ok } catch (error) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27018"}]}).ok }''',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
