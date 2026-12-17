@@ -2,13 +2,14 @@
 import { Minus, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
+import { addGuestCartItem } from '@/lib/guest-cart';
 import { useStore } from '@/store/use-store';
-import type { Cart } from '@/types';
+import type { Cart, CartProduct } from '@/types';
 import { Button } from './ui/button';
 import { Toast } from './ui/toast';
 
-export function AddToCart({ productId, stock }: { productId: string; stock: number }) {
+export function AddToCart({ product }: { product: CartProduct }) {
   const router = useRouter();
   const [isCartPending, startCartTransition] = useTransition();
   const [quantity, setQuantity] = useState(1);
@@ -18,7 +19,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
   const setCount = useStore((state) => state.setCartCount);
 
   const add = async () => {
-    if (loading || added || stock === 0) return;
+    if (loading || added || product.stock === 0) return;
 
     setLoading(true);
 
@@ -27,10 +28,20 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
     });
 
     try {
-      const cart = await api<Cart>('/cart/items', {
-        method: 'POST',
-        body: JSON.stringify({ productId, quantity }),
-      });
+      let cart: Cart;
+      try {
+        cart = await api<Cart>(
+          '/cart/items',
+          {
+            method: 'POST',
+            body: JSON.stringify({ productId: product._id, quantity }),
+          },
+          false,
+        );
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        cart = addGuestCartItem(product, quantity);
+      }
 
       await minimumSpinnerTime;
 
@@ -53,7 +64,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
     }
   };
   const increase = () => {
-    if (quantity < stock) {
+    if (quantity < product.stock) {
       setQuantity((current) => current + 1);
       setAdded(false);
     }
@@ -74,7 +85,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
           <span className="w-9 text-center text-sm font-semibold">{quantity}</span>
           <button
             aria-label="Increase quantity"
-            disabled={quantity >= stock || loading}
+            disabled={quantity >= product.stock || loading}
             onClick={increase}
             className="px-3 disabled:cursor-not-allowed disabled:opacity-30"
           >
@@ -82,7 +93,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
           </button>
         </div>
         <span className="text-xs text-muted">
-          {stock <= 1 ? 'Only 1 available' : `Choose up to ${stock}`}
+          {product.stock <= 1 ? 'Only 1 available' : `Choose up to ${product.stock}`}
         </span>
       </div>
       {added ? (
@@ -99,12 +110,12 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
         </Button>
       ) : (
         <Button
-          disabled={stock === 0 || loading}
+          disabled={product.stock === 0 || loading}
           loading={loading}
           onClick={add}
           className="w-full sm:w-auto sm:min-w-52"
         >
-          {stock === 0 ? 'Out of stock' : 'Add to cart'}
+          {product.stock === 0 ? 'Out of stock' : 'Add to cart'}
         </Button>
       )}
       {message && (

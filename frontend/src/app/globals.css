@@ -40,6 +40,14 @@ button {
 main {
   animation: page-enter 320ms ease-out both;
 }
+.related-products-scroll {
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  overscroll-behavior-inline: contain;
+}
+.related-products-scroll::-webkit-scrollbar {
+  display: none;
+}
 @keyframes page-enter {
   from {
     opacity: 0;

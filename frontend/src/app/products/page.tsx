@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Pagination } from '@/components/pagination';
 import { ProductCard } from '@/components/product-card';
 import { ProductFilters } from '@/components/product-filters';
-import { publicApi } from '@/lib/api';
+import { serverApi } from '@/lib/server-api';
 import type { Category, ProductPage } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -21,8 +21,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     if (values[key]) query.set(key, values[key]!);
   });
   const [categories, result] = await Promise.all([
-    publicApi<Category[]>('/categories'),
-    publicApi<ProductPage>(`/products?${query}`),
+    serverApi<Category[]>('/categories'),
+    serverApi<ProductPage>(`/products?${query}`),
   ]);
   return (
     <div className="mx-auto max-w-[90rem] px-4 py-12 sm:px-6 lg:px-8">

@@ -5,40 +5,55 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
 import { Toast } from '@/components/ui/toast';
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
+import { getGuestCart, removeGuestCartItem, updateGuestCartItem } from '@/lib/guest-cart';
 import { formatCurrency } from '@/lib/utils';
 import { useStore } from '@/store/use-store';
-import type { Cart } from '@/types';
+import type { Cart, User } from '@/types';
 
 export default function CartPage() {
   const [cart, setCart] = useState<Cart | null>(null);
   const [error, setError] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const setCount = useStore((state) => state.setCartCount);
-  const load = useCallback(
-    () =>
-      api<Cart>('/cart')
-        .then((next) => {
-          setCart(next);
-          setCount(next.itemCount);
-        })
-        .catch((caught) => {
-          setCart({ _id: '', items: [], subtotal: 0, itemCount: 0 });
-          setError(caught instanceof Error ? caught.message : 'Could not load cart');
-        }),
-    [setCount],
-  );
+  const setUser = useStore((state) => state.setUser);
+  const load = useCallback(async () => {
+    try {
+      const session = await api<{ user: User }>('/auth/me', {}, false);
+      setUser(session.user);
+      setAuthenticated(true);
+      const next = await api<Cart>('/cart', {}, false);
+      setCart(next);
+      setCount(next.itemCount);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        const next = getGuestCart();
+        setUser(null);
+        setAuthenticated(false);
+        setCart(next);
+        setCount(next.itemCount);
+        return;
+      }
+      setCart({ _id: '', items: [], subtotal: 0, itemCount: 0 });
+      setError(caught instanceof Error ? caught.message : 'Could not load cart');
+    }
+  }, [setCount, setUser]);
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
   const update = async (productId: string, quantity: number) => {
     if (updatingId) return;
     setUpdatingId(productId);
     try {
-      const next = await api<Cart>(`/cart/items/${productId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ quantity }),
-      });
+      const next = authenticated
+        ? await api<Cart>(
+            `/cart/items/${productId}`,
+            { method: 'PATCH', body: JSON.stringify({ quantity }) },
+            false,
+          )
+        : updateGuestCartItem(productId, quantity);
       setCart(next);
       setCount(next.itemCount);
     } catch (caught) {
@@ -48,11 +63,17 @@ export default function CartPage() {
     }
   };
   const remove = async (productId: string) => {
-    const next = await api<Cart>(`/cart/items/${productId}`, { method: 'DELETE' });
+    const next = authenticated
+      ? await api<Cart>(`/cart/items/${productId}`, { method: 'DELETE' }, false)
+      : removeGuestCartItem(productId);
     setCart(next);
     setCount(next.itemCount);
   };
   if (!cart) return <Loader />;
+  const unavailableItems = cart.items.filter(
+    (item) => !item.product.isActive || item.product.stock < item.quantity,
+  );
+  const checkoutBlocked = unavailableItems.length > 0;
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
       <h1 className="text-3xl font-bold">Your cart</h1>
@@ -88,6 +109,16 @@ export default function CartPage() {
                     {item.product.name}
                   </Link>
                   <p className="mt-1 text-sm text-muted">{formatCurrency(item.priceAtAdd)}</p>
+                  {(!item.product.isActive || item.product.stock === 0) && (
+                    <p className="mt-2 text-sm font-semibold text-red-600">
+                      Currently unavailable — remove this item to continue
+                    </p>
+                  )}
+                  {item.product.stock > 0 && item.quantity > item.product.stock && (
+                    <p className="mt-2 text-sm font-semibold text-red-600">
+                      Only {item.product.stock} available — reduce the quantity
+                    </p>
+                  )}
                   <div className="mt-4 flex h-10 w-fit items-center rounded-md border">
                     <button
                       aria-label="Decrease"
@@ -106,7 +137,11 @@ export default function CartPage() {
                     </span>
                     <button
                       aria-label="Increase"
-                      disabled={item.quantity >= item.product.stock || updatingId === item.product._id}
+                      disabled={
+                        !item.product.isActive ||
+                        item.quantity >= item.product.stock ||
+                        updatingId === item.product._id
+                      }
                       onClick={() => update(item.product._id, item.quantity + 1)}
                       className="px-3 disabled:opacity-30"
                     >
@@ -114,7 +149,11 @@ export default function CartPage() {
                     </button>
                   </div>
                   <p className="mt-1 text-xs text-muted">
-                    {item.product.stock <= 1 ? 'Only 1 available' : `${item.product.stock} available`}
+                    {item.product.stock === 0
+                      ? 'Out of stock'
+                      : item.product.stock === 1
+                        ? 'Only 1 available'
+                        : `${item.product.stock} available`}
                   </p>
                 </div>
                 <div className="col-start-2 flex items-center justify-between sm:col-start-3 sm:block sm:text-right">
@@ -138,9 +177,32 @@ export default function CartPage() {
             <p className="mt-4 border-t pt-4 text-sm text-muted">
               Shipping is confirmed when the order is placed.
             </p>
-            <Link href="/checkout">
-              <Button className="mt-6 w-full">Checkout</Button>
-            </Link>
+            {authenticated === false ? (
+              <p className="mt-4 rounded-md bg-blue-50 p-3 text-sm font-medium text-blue-800">
+                Your cart is saved. Log in or create an account when you are ready to checkout.
+              </p>
+            ) : null}
+            {checkoutBlocked ? (
+              <>
+                <p className="mt-4 rounded-md bg-red-50 p-3 text-sm font-medium text-red-700">
+                  {unavailableItems.length} item{unavailableItems.length > 1 ? 's are' : ' is'}{' '}
+                  unavailable or short on stock. Update your cart before checkout.
+                </p>
+                <Button disabled className="mt-6 w-full">
+                  Checkout unavailable
+                </Button>
+              </>
+            ) : (
+              <Link
+                href={
+                  authenticated === false
+                    ? '/login?reason=checkout-required&next=%2Fcheckout'
+                    : '/checkout'
+                }
+              >
+                <Button className="mt-6 w-full">Checkout</Button>
+              </Link>
+            )}
           </aside>
         </div>
       )}

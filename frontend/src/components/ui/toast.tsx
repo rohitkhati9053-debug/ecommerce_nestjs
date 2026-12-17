@@ -17,7 +17,7 @@ export function Toast({
   }, [onClose]);
   return (
     <div
-      role="status"
+      role={type === 'error' ? 'alert' : 'status'}
       className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-md border bg-white px-4 py-3 shadow-lg ${type === 'error' ? 'border-red-200 text-red-700' : 'border-green-200 text-green-700'}`}
     >
       <span className="text-sm font-medium">{message}</span>

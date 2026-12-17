@@ -4,8 +4,26 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Heart, Menu, Search, ShoppingBag, UserRound, X } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { GUEST_CART_EVENT, getGuestCart } from '@/lib/guest-cart';
 import { useStore } from '@/store/use-store';
 import type { Cart, User } from '@/types';
+
+interface SessionSnapshot {
+  user: User;
+  cartCount: number;
+}
+
+let sessionBootstrap: Promise<SessionSnapshot | null> | null = null;
+
+function loadSession(): Promise<SessionSnapshot | null> {
+  sessionBootstrap ??= api<{ user: User }>('/auth/me', {}, false)
+    .then(async ({ user }) => {
+      const cart = await api<Cart>('/cart', {}, false);
+      return { user, cartCount: cart.itemCount };
+    })
+    .catch(() => null);
+  return sessionBootstrap;
+}
 
 export function Navbar() {
   const router = useRouter();
@@ -18,17 +36,32 @@ export function Navbar() {
   const searchTimer = useRef<number | null>(null);
   const { user, cartCount, setUser, setCartCount } = useStore();
   useEffect(() => {
-    api<{ user: User }>('/auth/me', {}, false)
-      .then(async ({ user }) => {
-        setUser(user);
-        const cart = await api<Cart>('/cart', {}, false);
-        setCartCount(cart.itemCount);
-      })
-      .catch(() => {
+    let active = true;
+    void loadSession().then((session) => {
+      if (!active) return;
+      if (session) {
+        setUser(session.user);
+        setCartCount(session.cartCount);
+      } else {
         setUser(null);
-        setCartCount(0);
-      });
+        setCartCount(getGuestCart().itemCount);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [setCartCount, setUser]);
+
+  useEffect(() => {
+    if (user) return;
+    const syncGuestCount = () => setCartCount(getGuestCart().itemCount);
+    window.addEventListener(GUEST_CART_EVENT, syncGuestCount);
+    window.addEventListener('storage', syncGuestCount);
+    return () => {
+      window.removeEventListener(GUEST_CART_EVENT, syncGuestCount);
+      window.removeEventListener('storage', syncGuestCount);
+    };
+  }, [setCartCount, user]);
 
   useEffect(() => {
     if (searchTimer.current !== null) {
@@ -80,20 +113,27 @@ export function Navbar() {
   };
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }, false).catch(() => undefined);
+    sessionBootstrap = null;
     setUser(null);
-    setCartCount(0);
-    router.push('/');
+    setCartCount(getGuestCart().itemCount);
+    router.push('/login?reason=signed-out');
     router.refresh();
   };
   const accountName = user?.name?.trim() || user?.email.split('@')[0] || '';
   const accountLabel = user?.role === 'admin' ? 'Admin account' : 'Customer account';
   const links = (
     <>
-      <Link href="/products" onClick={() => setOpen(false)} className="hover:text-primary">
+      <Link
+        href="/products"
+        prefetch={user ? undefined : false}
+        onClick={() => setOpen(false)}
+        className="hover:text-primary"
+      >
         Products
       </Link>
       <Link
         href="/wishlist"
+        prefetch={user ? undefined : false}
         onClick={() => setOpen(false)}
         className="inline-flex items-center gap-1.5 hover:text-primary"
       >
@@ -156,7 +196,12 @@ export function Navbar() {
           >
             {searchOpen ? <X size={21} /> : <Search size={21} />}
           </button>
-          <Link href="/cart" aria-label={`Cart with ${cartCount} items`} className="relative">
+          <Link
+            href="/cart"
+            prefetch={user ? undefined : false}
+            aria-label={`Cart with ${cartCount} items`}
+            className="relative"
+          >
             <ShoppingBag size={23} />
             <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold text-white">
               {cartCount}
@@ -164,7 +209,10 @@ export function Navbar() {
           </Link>
           {user ? (
             <>
-              <Link href="/account" className="hidden items-center gap-2.5 border-l border-gray-200 pl-4 hover:text-primary lg:flex">
+              <Link
+                href="/account"
+                className="hidden items-center gap-2.5 border-l border-gray-200 pl-4 hover:text-primary lg:flex"
+              >
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-sm font-bold uppercase text-primary">
                   {accountName.charAt(0)}
                 </span>
@@ -175,7 +223,11 @@ export function Navbar() {
                   <span className="block text-xs text-muted">{accountLabel}</span>
                 </span>
               </Link>
-              <Link href="/account" aria-label="Open account" className="rounded-full p-2 hover:bg-gray-100 lg:hidden">
+              <Link
+                href="/account"
+                aria-label="Open account"
+                className="rounded-full p-2 hover:bg-gray-100 lg:hidden"
+              >
                 <UserRound size={21} />
               </Link>
               <button
@@ -209,7 +261,11 @@ export function Navbar() {
                   {user.email} · {accountLabel}
                 </p>
               </div>
-              <Link href="/account" onClick={() => setOpen(false)} className="font-semibold text-primary">
+              <Link
+                href="/account"
+                onClick={() => setOpen(false)}
+                className="font-semibold text-primary"
+              >
                 Manage account
               </Link>
               <button onClick={logout} className="text-left text-red-600">

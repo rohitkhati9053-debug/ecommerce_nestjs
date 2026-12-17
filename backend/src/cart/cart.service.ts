@@ -24,7 +24,12 @@ export class CartService {
     const cart = await this.getDocument(userId);
     const item = cart.items.find((entry) => entry.product.toString() === productId);
     const nextQuantity = (item?.quantity ?? 0) + quantity;
-    if (nextQuantity > product.stock) throw new BadRequestException('Requested quantity exceeds available stock');
+    if (nextQuantity > product.stock)
+      throw new BadRequestException(
+        product.stock === 0
+          ? `${product.name} is currently out of stock`
+          : `Only ${product.stock} units of ${product.name} are available`,
+      );
     if (item) { item.quantity = nextQuantity; item.priceAtAdd = product.price; }
     else cart.items.push({ product: product._id, quantity, priceAtAdd: product.price });
     await cart.save();
@@ -33,7 +38,12 @@ export class CartService {
 
   async update(userId: string, productId: string, quantity: number) {
     const product = await this.products.findById(productId);
-    if (quantity > product.stock) throw new BadRequestException('Requested quantity exceeds available stock');
+    if (quantity > product.stock)
+      throw new BadRequestException(
+        product.stock === 0
+          ? `${product.name} is currently out of stock`
+          : `Only ${product.stock} units of ${product.name} are available`,
+      );
     const cart = await this.getDocument(userId);
     const item = cart.items.find((entry) => entry.product.toString() === productId);
     if (!item) throw new NotFoundException('Cart item not found');

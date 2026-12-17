@@ -29,8 +29,12 @@ async function seed(): Promise<void> {
   const users = app.get<Model<User>>(getModelToken(User.name));
   const categories = app.get<Model<Category>>(getModelToken(Category.name));
   const products = app.get<Model<Product>>(getModelToken(Product.name));
-  const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@example.com';
-  const password = process.env.SEED_ADMIN_PASSWORD ?? 'Admin12345';
+  const email = process.env.SEED_ADMIN_EMAIL;
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!email || !password)
+    throw new Error('SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required to run the seed');
+  if (password.length < 12)
+    throw new Error('SEED_ADMIN_PASSWORD must contain at least 12 characters');
   await users.updateOne({ email }, { $set: { name: 'Store Admin', email, password: await bcrypt.hash(password, 12), role: 'admin' } }, { upsert: true });
   const savedCategories = [];
   for (const category of categorySeeds) {
@@ -47,7 +51,7 @@ async function seed(): Promise<void> {
     } }, { upsert: true });
   }
   await app.close();
-  process.stdout.write(`Seeded admin ${email}, ${savedCategories.length} categories, and ${productNames.length} products.\n`);
+  process.stdout.write(`Seeded the admin account, ${savedCategories.length} categories, and ${productNames.length} products.\n`);
 }
 
 void seed();

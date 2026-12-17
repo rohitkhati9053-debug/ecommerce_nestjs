@@ -46,8 +46,13 @@ export class OrdersService {
             .findOne({ _id: cartItem.product, isActive: true })
             .session(session)
             .exec();
-          if (!product || product.stock < cartItem.quantity)
-            throw new BadRequestException('One or more products are unavailable');
+          if (!product) throw new BadRequestException('A product in your cart is no longer available');
+          if (product.stock < cartItem.quantity)
+            throw new BadRequestException(
+              product.stock === 0
+                ? `${product.name} is currently out of stock`
+                : `Only ${product.stock} units of ${product.name} are available. Update your cart to continue.`,
+            );
           const updated = await this.products
             .updateOne(
               { _id: product._id, stock: { $gte: cartItem.quantity } },

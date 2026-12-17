@@ -30,6 +30,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       );
     }
     const details = typeof body === 'object' && body !== null ? (body as ErrorBody) : {};
+    const locals = response.locals as { requestId?: string };
     response.status(status).json({
       statusCode: status,
       message:
@@ -40,8 +41,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
             ? body
             : 'Request failed'),
       error: details.error ?? HttpStatus[status],
-      path: request.url,
+      path: request.path,
       timestamp: new Date().toISOString(),
+      requestId: locals.requestId,
     });
   }
 }

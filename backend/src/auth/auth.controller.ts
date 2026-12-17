@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Request, response, Response } from 'express';
+import { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthUser } from '../common/types/auth-user.type';
 import { AuthService, TokenPair } from './auth.service';
@@ -10,20 +10,18 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 @Controller('auth')
 @Throttle({ default: { limit: 10, ttl: 60_000 } })
-
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('signup')
-  async signup(@Body() dto: SignupDto, @Res({ passthrough: true }) response: Response) {
+  @Throttle({ default: { limit: 3, ttl: 60 * 60_000 } })
+  async signup(@Body() dto: SignupDto) {
     const user = await this.auth.signup(dto);
-    const result = await this.auth.login({ email: dto.email, password: dto.password });
-    this.setCookies(response, result.tokens);
     return { user };
   }
 
-
   @Post('login')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(200)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
     const result = await this.auth.login(dto);
@@ -32,6 +30,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(200)
   async refresh(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const cookies = request.cookies as Record<string, string> | undefined;

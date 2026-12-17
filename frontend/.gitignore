@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+
+.next/
+out/
+coverage/
+*.log
+*.tsbuildinfo

@@ -1,15 +1,13 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
-import { useStore } from '@/store/use-store';
-import type { User } from '@/types';
 
 const schema = z.object({
   name: z.string().min(2, 'Enter your name'),
@@ -24,8 +22,8 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 export default function SignupPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [error, setError] = useState('');
-  const setUser = useStore((state) => state.setUser);
   const {
     register,
     handleSubmit,
@@ -34,14 +32,21 @@ export default function SignupPage() {
   const submit = async (values: Values) => {
     setError('');
     try {
-      const result = await api<{ user: User }>(
+      await api(
         '/auth/signup',
         { method: 'POST', body: JSON.stringify(values) },
         false,
       );
-      setUser(result.user);
-      router.push('/');
-      router.refresh();
+      const loginParams = new URLSearchParams({
+        registered: '1',
+        email: values.email.trim().toLowerCase(),
+      });
+      const next = searchParams.get('next');
+      const reason = searchParams.get('reason');
+      if (next?.startsWith('/') && !next.startsWith('//')) loginParams.set('next', next);
+      if (reason === 'login-required' || reason === 'checkout-required')
+        loginParams.set('reason', reason);
+      router.replace(`/login?${loginParams.toString()}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not create account');
     }
@@ -87,7 +92,10 @@ export default function SignupPage() {
         </form>
         <p className="mt-6 text-center text-sm text-muted">
           Already have an account?{' '}
-          <Link href="/login" className="font-semibold text-primary">
+          <Link
+            href={`/login${searchParams.size ? `?${searchParams.toString()}` : ''}`}
+            className="font-semibold text-primary"
+          >
             Log in
           </Link>
         </p>

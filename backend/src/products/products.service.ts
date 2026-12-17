@@ -177,6 +177,20 @@ export class ProductsService {
     return product;
   }
 
+  async restock(id: string, quantity: number): Promise<ProductDocument> {
+    const product = Types.ObjectId.isValid(id)
+      ? await this.model
+          .findOneAndUpdate(
+            { _id: new Types.ObjectId(id), isActive: true },
+            { $inc: { stock: quantity } },
+            { new: true, runValidators: true },
+          )
+          .exec()
+      : null;
+    if (!product) throw new NotFoundException('Product not found');
+    return product;
+  }
+
   async remove(id: string): Promise<void> {
     const product = await this.model.findByIdAndUpdate(id, { isActive: false }).exec();
     if (!product) throw new NotFoundException('Product not found');
